@@ -88,7 +88,90 @@ def generate_budget_report(data: dict):
         full_html=False,
         include_plotlyjs="cdn",
     )
+        # --------- График накоплений во времени ---------
+    invest_path = Path("invest.json")
+    if invest_path.exists():
+        with open(invest_path, encoding="utf-8") as f:
+            invest_data = json.load(f)
 
+        # Сортировка по дате
+        sorted_items = sorted(
+            invest_data.items(),
+            key=lambda x: datetime.strptime(x[0], "%m.%y")
+        )
+
+        invest_dates = [
+            datetime.strptime(k, "%m.%y") for k, _ in sorted_items
+        ]
+        invest_values = [v for _, v in sorted_items]
+        
+        # Расчёт прироста к предыдущему месяцу
+        deltas = [0]
+        for i in range(1, len(invest_values)):
+            deltas.append(invest_values[i] - invest_values[i - 1])
+        
+        invest_fig = go.Figure()
+
+        invest_fig.add_trace(
+            go.Scatter(
+                x=invest_dates,
+                y=invest_values,
+                mode="lines+markers+text",
+                line=dict(width=3),
+                marker=dict(
+                    size=9,
+                    color=[
+                        "#2ecc71" if d >= 0 else "#e74c3c"
+                        for d in deltas
+                    ],
+                ),
+                text=[
+                    f"+{d:,.0f}" if d > 0 else
+                    f"{d:,.0f}" if d < 0 else ""
+                    for d in deltas
+                ],
+                textposition=[
+                    "middle left" if i == len(deltas) - 1 else "top center"
+                    for i in range(len(deltas))
+                ],
+                fill="tozeroy",
+                customdata=deltas,
+                hovertemplate=(
+                    "%{x|%m.%Y}<br>"
+                    "Капитал: %{y:,.0f} ₽<br>"
+                    "Прирост: %{customdata:+,.0f} ₽"
+                    "<extra></extra>"
+                ),
+                name="Накопления",
+            )
+        )
+
+        invest_fig.update_layout(
+            template="plotly_dark",
+            height=420,
+            margin=dict(t=60, l=40, r=40, b=40),
+            title=dict(
+                text="Рост накоплений",
+                x=0.5,
+                xanchor="center",
+            ),
+            xaxis=dict(
+                title="Месяц",
+                tickformat="%m.%Y",
+            ),
+            yaxis=dict(
+                title="Сумма (₽)",
+                separatethousands=True,
+            ),
+            hovermode="x unified",
+        )
+
+        invest_chart_html = invest_fig.to_html(
+            full_html=False,
+            include_plotlyjs=False,
+        )
+    else:
+        invest_chart_html = ""
     # --------- HTML ---------
     template = Template("""
 <!DOCTYPE html>
@@ -182,6 +265,12 @@ def generate_budget_report(data: dict):
     {{ chart|safe }}
 </div>
 
+{% if invest_chart %}
+<div class="chart">
+    {{ invest_chart|safe }}
+</div>
+{% endif %}
+
 {% if comment %}
 <div class="comment">
     <strong>Комментарий месяца</strong><br>
@@ -202,6 +291,7 @@ def generate_budget_report(data: dict):
         expenses=f"{total_expenses:,.0f}",
         avg_day=f"{avg_per_day_actual:,.0f}",
         chart=chart_html,
+        invest_chart=invest_chart_html,
         comment=comment,
     )
 
@@ -216,7 +306,7 @@ def generate_budget_report(data: dict):
 
 # --------- Пример использования ---------
 if __name__ == "__main__":
-    with open("input.json", encoding="utf-8") as f:
+    with open("expenses.json", encoding="utf-8") as f:
         data = json.load(f)
 
     generate_budget_report(data)
